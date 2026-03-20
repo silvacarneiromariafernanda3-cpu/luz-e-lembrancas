@@ -1,0 +1,261 @@
+index.html
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<title>Luz & Lembranças</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500&family=Inter:wght@300;400&display=swap" rel="stylesheet">
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage-compat.js"></script>
+
+<style>
+:root{
+--bg:#ffffff;
+--text:#2b2b2b;
+--accent:#b89b84;
+}
+
+body{
+margin:0;
+font-family:'Inter',sans-serif;
+background:var(--bg);
+color:var(--text);
+}
+
+header{
+text-align:center;
+padding:60px 20px 40px;
+border-bottom:1px solid #eee;
+}
+
+header h1{
+font-family:'Playfair Display',serif;
+font-size:36px;
+margin:0;
+}
+
+header p{
+margin-top:10px;
+font-size:14px;
+color:#777;
+}
+
+.container{
+max-width:800px;
+margin:auto;
+padding:40px 20px;
+}
+
+.card{
+padding:25px;
+margin-bottom:25px;
+border-radius:12px;
+border:1px solid #eee;
+}
+
+h2{
+font-family:'Playfair Display',serif;
+font-size:22px;
+margin-top:0;
+}
+
+button{
+padding:10px 14px;
+border-radius:8px;
+border:1px solid var(--accent);
+background:transparent;
+color:var(--accent);
+cursor:pointer;
+}
+
+button:hover{
+background:var(--accent);
+color:white;
+}
+
+input{
+padding:10px;
+margin:6px 0 12px 0;
+width:100%;
+border-radius:8px;
+border:1px solid #ddd;
+}
+
+.gallery{
+display:grid;
+grid-template-columns:repeat(auto-fill,minmax(120px,1fr));
+gap:10px;
+}
+
+img{
+width:100%;
+height:120px;
+object-fit:cover;
+border-radius:8px;
+}
+
+.hidden{display:none}
+
+.admin-user{
+cursor:pointer;
+padding:6px 0;
+border-bottom:1px solid #eee;
+}
+
+.delete-btn{
+margin-top:5px;
+font-size:12px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+<h1>Luz & Lembranças</h1>
+<p>Dadja & Sávio • Compartilhe seus momentos especiais</p>
+</header>
+
+<div class="container">
+
+<div id="login" class="card">
+<h2>Entrar</h2>
+<input id="username" placeholder="Seu nome" />
+<button onclick="login()">Entrar</button>
+</div>
+
+<div id="userPanel" class="hidden card">
+<h2>Seu álbum</h2>
+<input type="file" id="upload" />
+<button onclick="uploadPhoto()">Enviar foto</button>
+<div id="userGallery" class="gallery"></div>
+</div>
+
+<div id="adminPanel" class="hidden card">
+<h2>Painel Admin</h2>
+<div id="userList"></div>
+<div id="adminGallery" class="gallery"></div>
+</div>
+
+</div>
+
+<script>
+// 🔥 CONFIG FIREBASE (VOCÊ VAI SUBSTITUIR)
+const firebaseConfig = {
+  apiKey: "SUA_API_KEY",
+  authDomain: "SEU_DOMINIO",
+  projectId: "SEU_PROJETO",
+  storageBucket: "SEU_BUCKET",
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const storage = firebase.storage();
+
+let currentUser = null;
+const admins = ["Dadja","Sávio"];
+
+function login(){
+const user = document.getElementById('username').value;
+if(!user) return alert('Digite seu nome');
+
+currentUser = user;
+
+document.getElementById('login').classList.add('hidden');
+document.getElementById('userPanel').classList.remove('hidden');
+
+loadUserPhotos();
+
+if(admins.includes(user)){
+document.getElementById('adminPanel').classList.remove('hidden');
+loadAllUsers();
+}
+}
+
+async function uploadPhoto(){
+const file = document.getElementById('upload').files[0];
+if(!file) return;
+
+const ref = storage.ref('photos/'+Date.now());
+await ref.put(file);
+const url = await ref.getDownloadURL();
+
+await db.collection('photos').add({
+user: currentUser,
+url: url,
+date: Date.now()
+});
+
+loadUserPhotos();
+}
+
+async function loadUserPhotos(){
+const snapshot = await db.collection('photos').where('user','==',currentUser).get();
+const container = document.getElementById('userGallery');
+container.innerHTML='';
+
+snapshot.forEach(doc=>{
+const img = document.createElement('img');
+img.src = doc.data().url;
+container.appendChild(img);
+});
+}
+
+async function loadAllUsers(){
+const snapshot = await db.collection('photos').get();
+const users = new Set();
+
+snapshot.forEach(doc=>{
+users.add(doc.data().user);
+});
+
+const list = document.getElementById('userList');
+list.innerHTML='<h3>Convidados</h3>';
+
+users.forEach(user=>{
+const div = document.createElement('div');
+div.textContent = user;
+div.className = 'admin-user';
+div.onclick = ()=>loadUserAsAdmin(user);
+list.appendChild(div);
+});
+}
+
+async function loadUserAsAdmin(user){
+const snapshot = await db.collection('photos').where('user','==',user).get();
+const container = document.getElementById('adminGallery');
+container.innerHTML='';
+
+snapshot.forEach(doc=>{
+const data = doc.data();
+
+const wrapper = document.createElement('div');
+const img = document.createElement('img');
+img.src = data.url;
+
+const btn = document.createElement('button');
+btn.textContent = 'Excluir';
+btn.className = 'delete-btn';
+btn.onclick = ()=>deletePhoto(doc.id);
+
+wrapper.appendChild(img);
+wrapper.appendChild(btn);
+container.appendChild(wrapper);
+});
+}
+
+async function deletePhoto(id){
+await db.collection('photos').doc(id).delete();
+alert('Foto removida');
+loadAllUsers();
+}
+</script>
+
+</body>
+</html>
